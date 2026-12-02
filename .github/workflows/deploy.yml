@@ -10,7 +10,7 @@ name: Deploy
 # revision (rather than re-pulling a mutable tag) is what keeps the Vanta
 # "Fargate deploys version-controlled images" test passing; see terraform PR #175.
 #
-# The AWS_ACCESS_KEY_ID principal needs ecr:*, ecs:DescribeTaskDefinition,
+# The github-actions-growthbook-mcp role needs ecr:*, ecs:DescribeTaskDefinition,
 # ecs:RegisterTaskDefinition, ecs:DescribeServices, ecs:UpdateService, and
 # iam:PassRole on prod-growthbook-mcp{,-ecs}.
 
@@ -42,6 +42,7 @@ jobs:
     if: ${{ github.repository == 'growthbook/growthbook-mcp' }}
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -54,8 +55,7 @@ jobs:
       - name: Configure AWS credentials for ECR
         uses: aws-actions/configure-aws-credentials@v5
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
 
       - name: Login to Amazon ECR
