@@ -13,7 +13,9 @@
 # Runtime is configured entirely through env vars (see the ENV block below and
 # the terraform task definition). No secrets are baked into the image.
 
-FROM node:26-slim AS build
+FROM node:26-slim AS base
+
+FROM base AS build
 WORKDIR /build
 
 COPY package.json package-lock.json ./
@@ -27,7 +29,7 @@ ENV SKILLS_SRC=/build/skills-src
 RUN npm run build
 
 
-FROM node:26-slim AS runtime
+FROM base AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
