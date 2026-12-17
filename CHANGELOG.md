@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-17
+
+### Added
+
+- Cursor plugin for the hosted GrowthBook MCP server
+- Optional OpenAI domain verification in HTTP mode via `OPENAI_APPS_CHALLENGE_TOKEN`
+- Bundled `growthbook-docs` skill
+
+### Changed
+
+- Clarified tool annotations for read-only API calls and local skill lookups
+- Updated dependencies and the Node.js version in the Docker image
+
 ## [2.2.0] - 2026-10-05
 
 ### Added
