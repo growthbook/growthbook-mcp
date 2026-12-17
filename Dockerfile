@@ -13,7 +13,7 @@
 # Runtime is configured entirely through env vars (see the ENV block below and
 # the terraform task definition). No secrets are baked into the image.
 
-FROM node:26.15.1-slim@sha256:4c639e467eb49f2898bf18c790355d70dbc50d4b179af2370e202e30e57d96bf AS base
+FROM node:26-slim AS base
 
 FROM base AS build
 WORKDIR /build
@@ -33,7 +33,8 @@ FROM base AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
-# Apply Debian security updates between Node image upgrades.
+# Pick up Debian security patches (glibc, gnutls28, dpkg, etc.) ahead of the
+# next node:26-slim base refresh.
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
