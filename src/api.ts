@@ -12,6 +12,12 @@ import { createRequire } from "node:module";
 const CONTROL_RE = /[\s\x00-\x1f\x7f]/;
 const DEFAULT_API_URL = "https://api.growthbook.io";
 const MIN_DELAY_MS = 50;
+
+/** Longest a GrowthBook API call may take, response body and 429 retries included. */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
+/** Longest the HTTP transport waits when checking a bearer token with the API. */
+const BEARER_CHECK_TIMEOUT_MS = 10_000;
 const ALLOWED_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 export type HttpMethod = (typeof ALLOWED_METHODS)[number];
@@ -297,19 +303,35 @@ export async function callApi(args: CallApiArgs): Promise<CallApiResult> {
     ...buildHeaders(apiKey, hasBody),
   };
 
+  // One deadline for the whole call, body included: a response that stalls or
+  // keeps dripping must not leave the tool call waiting forever.
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let res: Response;
+  let text: string;
   try {
     res = await fetchWithRateLimit(url, {
       method,
       headers,
       body: hasBody ? args.body : undefined,
+      signal,
     });
+    text = await res.text();
   } catch (e) {
+    if (signal.aborted) {
+      const seconds = REQUEST_TIMEOUT_MS / 1000;
+      const mayHaveApplied =
+        method === "GET"
+          ? ""
+          : " The change may still have been applied: read it back before retrying.";
+      return {
+        ok: false,
+        text: `Request failed: GrowthBook API did not respond within ${seconds}s (${method} ${url}).${mayHaveApplied}`,
+      };
+    }
     const message = e instanceof Error ? e.message : String(e);
     return { ok: false, text: `Request failed: ${message}` };
   }
 
-  const text = await res.text();
   if (!res.ok) {
     // Only 401 means the bearer itself is bad. 403 is often a valid token
     // with insufficient permissions — do not force a client refresh loop.
@@ -403,6 +425,7 @@ export async function checkBearerWithGrowthBook(
     res = await fetch(url, {
       method: "GET",
       headers: buildHeaders(token, false),
+      signal: AbortSignal.timeout(BEARER_CHECK_TIMEOUT_MS),
     });
   } catch {
     // Network failure — can't verify. Don't cache; re-probe next request.

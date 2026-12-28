@@ -240,3 +240,96 @@ describe("MCP telemetry headers", () => {
     expect(headers["X-GB-MCP-Tool"]).toBeUndefined();
   });
 });
+
+describe("callApi request timeout", () => {
+  // Hand the code a signal the test controls, so the deadline can be hit
+  // without waiting for the real one.
+  function controlledTimeout() {
+    const controller = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    return controller;
+  }
+
+  function fetchThatWaitsForAbort() {
+    return vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(new Error("This operation was aborted"))
+          );
+        })
+    );
+  }
+
+  it("passes an abort signal to fetch", async () => {
+    process.env.GB_API_KEY = "secret_abc";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue({ ok: true, status: 200, text: async () => "{}" });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await callApi({ method: "GET", path: "/api/v1/projects" });
+
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("returns a timeout error when the API never answers", async () => {
+    process.env.GB_API_KEY = "secret_abc";
+    const controller = controlledTimeout();
+    vi.stubGlobal("fetch", fetchThatWaitsForAbort());
+
+    const pending = callApi({ method: "GET", path: "/api/v1/projects" });
+    await new Promise((r) => setTimeout(r, 100));
+    controller.abort();
+    const result = await pending;
+
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain("did not respond within 60s");
+    expect(result.text).not.toContain("may still have been applied");
+  });
+
+  it("returns a timeout error when the body stops arriving", async () => {
+    process.env.GB_API_KEY = "secret_abc";
+    const controller = controlledTimeout();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        text: () =>
+          new Promise<string>((_resolve, reject) => {
+            controller.signal.addEventListener("abort", () =>
+              reject(new Error("This operation was aborted"))
+            );
+          }),
+      }))
+    );
+
+    const pending = callApi({ method: "GET", path: "/api/v1/projects" });
+    await new Promise((r) => setTimeout(r, 100));
+    controller.abort();
+    const result = await pending;
+
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain("did not respond within 60s");
+  });
+
+  it("warns that a timed-out write may have been applied", async () => {
+    process.env.GB_API_KEY = "secret_abc";
+    const controller = controlledTimeout();
+    vi.stubGlobal("fetch", fetchThatWaitsForAbort());
+
+    const pending = callApi({
+      method: "POST",
+      path: "/api/v1/features",
+      body: "{}",
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    controller.abort();
+    const result = await pending;
+
+    expect(result.ok).toBe(false);
+    expect(result.text).toContain("may still have been applied");
+  });
+});
+
